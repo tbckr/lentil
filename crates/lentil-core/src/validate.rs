@@ -130,6 +130,7 @@ pub fn validate(after: &Snapshot, context: &Context<'_>) -> Validation {
         check_balance_failures(&ledger, &mut findings);
         check_required_accounts(config, &ledger, &mut findings);
         check_unique_ids(&ledger, &mut findings);
+        check_protected_meta_on_postings(&ledger, &mut findings);
         check_profile(config, &ledger, &mut findings);
         check_main_file(after, &config.main_file, &mut findings);
         check_fava_file(after, &mut findings);
@@ -477,6 +478,23 @@ fn check_unique_ids(ledger: &Ledger, findings: &mut Vec<Finding>) {
                     .at(txn.file.clone(), Some(txn.line))
                     .arg("id", id),
             );
+        }
+    }
+}
+
+/// A metadata line after a posting belongs to that posting, so a protected key
+/// there is not the transaction's, whether or not the transaction has it too.
+fn check_protected_meta_on_postings(ledger: &Ledger, findings: &mut Vec<Finding>) {
+    for txn in &ledger.transactions {
+        for posting in &txn.postings {
+            for key in &posting.protected_meta {
+                findings.push(
+                    Finding::blocking(FindingCode::ProtectedMetadataOnPosting)
+                        .at(txn.file.clone(), Some(txn.line))
+                        .arg("key", key)
+                        .arg("account", &posting.account),
+                );
+            }
         }
     }
 }
@@ -1977,6 +1995,102 @@ currency = "EUR"
         );
     }
 
+    /// The 1-based line of the first `needle` in the file `path` of `files`.
+    fn line_in(files: &Snapshot, path: &str, needle: &str) -> u32 {
+        let text = files.text(path).unwrap();
+        line_of(text, text.find(needle).unwrap())
+    }
+
+    #[test]
+    fn protected_keys_on_a_posting_are_blocking() {
+        // The lentil_id line follows the first posting, so it belongs to it.
+        let text = "\n2026-10-06 * \"Market\" \"Fruit\"\n  Assets:Cash  -1.00 EUR\n  lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n  Expenses:Food\n";
+        let files = appended(&base(), MANUAL, text);
+        let v = admin(&files);
+        assert_codes(&v, &[FindingCode::ProtectedMetadataOnPosting]);
+        let finding = find(&v, FindingCode::ProtectedMetadataOnPosting);
+        assert_eq!(finding.severity, Severity::Blocking);
+        assert_eq!(finding.args["key"], "lentil_id");
+        assert_eq!(finding.args["account"], "Assets:Cash");
+        assert_eq!(finding.file.as_deref(), Some(MANUAL));
+        assert_eq!(finding.line, Some(line_in(&files, MANUAL, "2026-10-06")));
+        let reasons = read_only_reasons(&files);
+        assert_eq!(reasons.len(), 1, "{reasons:#?}");
+        assert_eq!(reasons[0].code, FindingCode::ProtectedMetadataOnPosting);
+    }
+
+    #[test]
+    fn every_protected_key_on_any_posting_is_reported_once() {
+        let text = "\n2026-10-06 * \"Market\" \"Fruit\"\n  lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n  Assets:Cash  -1.00 EUR\n    lentil_type: \"CARD\"\n    lentil_ref: \"R1\"\n  Expenses:Food\n    lentil_counterparty: \"MARKET\"\n    lentil_purpose: \"FRUIT\"\n";
+        let v = admin(&appended(&base(), MANUAL, text));
+        assert_codes(&v, &[FindingCode::ProtectedMetadataOnPosting]);
+        let found: Vec<_> = v
+            .findings
+            .iter()
+            .map(|f| (f.args["account"].as_str(), f.args["key"].as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Assets:Cash", "lentil_ref"),
+                ("Assets:Cash", "lentil_type"),
+                ("Expenses:Food", "lentil_counterparty"),
+                ("Expenses:Food", "lentil_purpose"),
+            ]
+        );
+    }
+
+    #[test]
+    fn posting_keys_are_reported_even_when_the_transaction_has_them() {
+        // The posting's copy has no meaning, so it is no excuse either way.
+        let text = "\n2026-10-06 * \"Market\" \"Fruit\"\n  lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n  Assets:Cash  -1.00 EUR\n    lentil_ref: \"R1\"\n  Expenses:Food\n";
+        let v = admin(&appended(&base(), MANUAL, text));
+        assert_codes(&v, &[FindingCode::ProtectedMetadataOnPosting]);
+        assert_eq!(
+            args(&v, FindingCode::ProtectedMetadataOnPosting, "key"),
+            ["lentil_ref"]
+        );
+
+        let text = "\n2026-10-06 * \"Market\" \"Fruit\"\n  lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n  Assets:Cash  -1.00 EUR\n    lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n  Expenses:Food\n";
+        let v = admin(&appended(&base(), MANUAL, text));
+        assert_codes(&v, &[FindingCode::ProtectedMetadataOnPosting]);
+        assert_eq!(
+            args(&v, FindingCode::ProtectedMetadataOnPosting, "key"),
+            ["lentil_id"]
+        );
+    }
+
+    #[test]
+    fn ordinary_posting_metadata_is_no_finding() {
+        let text = "\n2026-10-06 * \"Market\" \"Fruit\"\n  lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n  Assets:Cash  -1.00 EUR\n    note: \"x\"\n    lentil_note: \"x\"\n  Expenses:Food\n";
+        let v = admin(&appended(&base(), MANUAL, text));
+        assert_codes(&v, &[]);
+    }
+
+    #[test]
+    fn dismissed_transactions_are_not_checked_for_posting_keys() {
+        // A commented-out block still counts for deduplication, nothing more.
+        let text = "\n; 2026-10-06 * \"Market\" \"Fruit\"\n;   Assets:Cash  -1.00 EUR\n;   lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n;   Expenses:Food\n";
+        let v = admin(&appended(&base(), MANUAL, text));
+        assert_codes(&v, &[]);
+    }
+
+    #[test]
+    fn protected_keys_on_a_posting_are_found_in_every_file() {
+        let text = "\n2026-10-06 * \"Market\" \"Fruit\"\n  Assets:Cash  -1.00 EUR\n    lentil_id: \"k7p2q9xd-01jb2m3n4p5q6r7s8t9v0w1x3a\"\n  Expenses:Food\n";
+        for path in [GIRO_RUN, CARD_RUN, OTHER_MANUAL] {
+            let files = appended(&base(), path, text);
+            let v = admin(&files);
+            assert!(
+                codes(&v).contains(&FindingCode::ProtectedMetadataOnPosting),
+                "{path}: {:#?}",
+                v.findings
+            );
+            let finding = find(&v, FindingCode::ProtectedMetadataOnPosting);
+            assert_eq!(finding.file.as_deref(), Some(path), "{path}");
+        }
+    }
+
     // --- Profile (spec section 14) ----------------------------------------
 
     #[test]
@@ -2420,6 +2534,31 @@ txn-free comment lines are fine too
             let finding = find(&v, FindingCode::ProtectedMetadataChanged);
             assert_eq!(finding.file.as_deref(), Some(GIRO_RUN));
         }
+    }
+
+    #[test]
+    fn editor_moving_a_key_onto_a_posting_is_reported_for_the_change_and_the_state() {
+        // The ID line now follows the first posting, so it belongs to the posting.
+        let id_line = "  lentil_id: \"giro-3f9a1c2e7b4d\"\n";
+        let posting = "  Assets:Bank:Giro        -42.17 EUR\n";
+        let files = with(&base(), GIRO_RUN, id_line, "");
+        let files = with(&files, GIRO_RUN, posting, &format!("{posting}{id_line}"));
+        let v = editor(&files);
+        assert_codes(
+            &v,
+            &[
+                FindingCode::ProtectedMetadataChanged,
+                FindingCode::ProtectedMetadataOnPosting,
+            ],
+        );
+        assert_eq!(
+            args(&v, FindingCode::ProtectedMetadataChanged, "key"),
+            ["lentil_id"]
+        );
+        assert_eq!(
+            args(&v, FindingCode::ProtectedMetadataOnPosting, "account"),
+            ["Assets:Bank:Giro"]
+        );
     }
 
     #[test]

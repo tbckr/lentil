@@ -131,6 +131,7 @@
     <string name="finding_manual_posting_on_source_account">Die manuelle Buchung %2$s bucht auf das importierte Konto %1$s.</string>
     <string name="finding_pad_on_source_account">Ein Pad bucht auf das importierte Konto %1$s.</string>
     <string name="finding_protected_metadata_changed">%2$s der Buchung %1$s wurde geändert, hinzugefügt oder entfernt.</string>
+    <string name="finding_protected_metadata_on_posting">%1$s steht unter der Buchungszeile für %2$s und gehört damit nicht zur Buchung. Die Zeile muss vor der ersten Buchungszeile stehen.</string>
     <string name="finding_protected_transaction_changed">Die Buchung %1$s wurde an einer Stelle geändert, die kein Client ändern darf: %2$s.</string>
     <string name="finding_stray_ledger_file">%1$s wird von main.beancount nicht eingebunden.</string>
     <string name="finding_invalid_path">Der Pfad %1$s verletzt die Namensregeln.</string>

@@ -138,6 +138,10 @@ pub struct Posting {
     pub has_price: bool,
     /// Posting flag, preserved without meaning (spec section 6).
     pub flag: Option<char>,
+    /// Protected keys in the posting's own metadata. A metadata line after a
+    /// posting belongs to it, so such a key is not the transaction's (spec
+    /// section 5).
+    pub protected_meta: Vec<String>,
 }
 
 /// One `balance` directive as written.
@@ -623,6 +627,11 @@ fn posting(text: &str, p: &rustledger_core::Posting, span: Range<usize>) -> Post
         has_cost: p.cost.is_some(),
         has_price: p.price.is_some(),
         flag: p.flag,
+        protected_meta: PROTECTED_META
+            .into_iter()
+            .filter(|key| p.meta.contains_key(key))
+            .map(ToOwned::to_owned)
+            .collect(),
     }
 }
 
@@ -1228,7 +1237,22 @@ include "imports/*/*/*.beancount"
                 &text[txn.postings[0].span.clone()],
                 "    Assets:Bank:Giro  -1.00 EUR"
             );
+            assert_eq!(txn.postings[0].protected_meta, ["lentil_id"], "{text:?}");
+            assert!(txn.postings[1].protected_meta.is_empty(), "{text:?}");
         }
+    }
+
+    #[test]
+    fn only_protected_keys_of_a_posting_are_listed() {
+        let text = "2026-10-18 ! \"Shop\" \"x\"\n  lentil_id: \"giro-aaaaaaaaaaaa\"\n    Assets:Bank:Giro  -1.00 EUR\n      note: \"x\"\n      lentil_note: \"x\"\n    Expenses:Uncategorized\n      lentil_type: 1\n      lentil_purpose: \"P\"\n      lentil_ref: \"R\"\n";
+        let txn = tagged_txn(text);
+        assert_eq!(txn.id.as_deref(), Some("giro-aaaaaaaaaaaa"));
+        assert!(txn.postings[0].protected_meta.is_empty(), "{text:?}");
+        // Whatever the value type, in the order of `PROTECTED_META`.
+        assert_eq!(
+            txn.postings[1].protected_meta,
+            ["lentil_ref", "lentil_purpose", "lentil_type"]
+        );
     }
 
     #[test]

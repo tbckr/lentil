@@ -122,6 +122,7 @@ Every transaction Lentil writes carries a stable `lentil_id`; all edits, dedupli
 
 - `lentil_id` MUST be unique among active and commented-out transactions and trip events (section 10, `dismiss`).
 - No client may change, add or remove `lentil_id`, `lentil_ref` or the original fields `lentil_counterparty`, `lentil_purpose` and `lentil_type`. Users rename payees and narrations freely; the original fields keep the bank's wording, for example for finding the original statement line.
+- The keys of this section MUST stand in the transaction's own metadata, before its first posting. Beancount attaches a metadata line that follows a posting to that posting, so a key there does not belong to the transaction; validation reports it (section 13).
 - A transaction's original text is `lentil_counterparty` and `lentil_purpose` joined by one space, a missing field counting as empty, and normalized as above. Learned suggestions learn from its words, while rules match each original field on its own (section 16).
 - Transactions without `lentil_id` (for example written by hand in an editor) are valid but read-only for Lentil until the admin role assigns IDs.
 
@@ -345,6 +346,7 @@ A client validates the complete ledger after applying its intents and before com
 | A transaction does not balance | Blocking |
 | A posting uses an account that is not open or already closed | Blocking |
 | Two transactions share a `lentil_id` | Blocking |
+| A key of section 5 stands in a posting's metadata | Blocking |
 | A change lies outside the write areas of the commit's role (section 7) | Blocking |
 | An editor's change to `rules.toml` other than inserting rules of section 16's editor shape before the first rule, or at its end if it has none | Blocking |
 | A change introduces a construct outside the supported profile (section 14) | Blocking |

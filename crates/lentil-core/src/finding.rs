@@ -52,6 +52,9 @@ pub enum FindingCode {
     /// A protected key such as `lentil_id` was changed, added or removed
     /// ([`PROTECTED_META`](crate::ledger::PROTECTED_META)). Args: `id`, `key`.
     ProtectedMetadataChanged,
+    /// A protected key ([`PROTECTED_META`](crate::ledger::PROTECTED_META)) stands in a posting's
+    /// metadata, so the transaction lacks it (spec section 5). Args: `key`, `account`.
+    ProtectedMetadataOnPosting,
     /// A transaction was removed or its date or source posting changed by an editor. Args: `id`,
     /// `reason` (see `validate::reason`).
     ProtectedTransactionChanged,

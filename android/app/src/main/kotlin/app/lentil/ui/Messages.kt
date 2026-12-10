@@ -35,6 +35,8 @@ private val findingMessages =
         "PadOnSourceAccount" to Message(R.string.finding_pad_on_source_account, "account"),
         "ProtectedMetadataChanged" to
             Message(R.string.finding_protected_metadata_changed, "id", "key"),
+        "ProtectedMetadataOnPosting" to
+            Message(R.string.finding_protected_metadata_on_posting, "key", "account"),
         "ProtectedTransactionChanged" to
             Message(R.string.finding_protected_transaction_changed, "id", "reason"),
         "StrayLedgerFile" to Message(R.string.finding_stray_ledger_file, "path"),

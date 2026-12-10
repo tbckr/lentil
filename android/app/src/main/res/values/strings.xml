@@ -141,6 +141,7 @@
     <string name="finding_manual_posting_on_source_account">The manual transaction %2$s posts to the imported account %1$s.</string>
     <string name="finding_pad_on_source_account">A pad posts to the imported account %1$s.</string>
     <string name="finding_protected_metadata_changed">%2$s of transaction %1$s was changed, added or removed.</string>
+    <string name="finding_protected_metadata_on_posting">%1$s stands below the posting to %2$s, so it does not belong to the transaction. Move it above the first posting.</string>
     <string name="finding_protected_transaction_changed">Transaction %1$s was changed where no client may change it: %2$s.</string>
     <string name="finding_stray_ledger_file">%1$s isn\'t included by main.beancount.</string>
     <string name="finding_invalid_path">The path %1$s breaks the naming rules.</string>

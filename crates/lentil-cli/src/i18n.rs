@@ -379,6 +379,12 @@ pub fn finding_template(lang: Lang, code: FindingCode) -> &'static str {
         (PadOnSourceAccount, De) => "Ein pad bucht auf das importierte Konto {account}.",
         (ProtectedMetadataChanged, En) => "{key} of transaction {id} must not change.",
         (ProtectedMetadataChanged, De) => "{key} der Buchung {id} darf sich nicht ändern.",
+        (ProtectedMetadataOnPosting, En) => {
+            "{key} stands below the posting to {account}, so it does not belong to the transaction; move it above the first posting."
+        }
+        (ProtectedMetadataOnPosting, De) => {
+            "{key} steht unter der Buchungszeile für {account} und gehört damit nicht zur Buchung; die Zeile muss vor der ersten Buchungszeile stehen."
+        }
         (ProtectedTransactionChanged, En) => {
             "Date, amount or bank posting of transaction {id} must not change."
         }
@@ -985,6 +991,22 @@ mod tests {
         assert_eq!(
             finding(Lang::De, &f),
             "imports/giro/2026/x.beancount:7: Warnung: Saldoprüfung fehlgeschlagen: Assets:Bank:Giro am 2026-10-20 erwartet 10.00 EUR, Differenz 0.01 EUR."
+        );
+    }
+
+    #[test]
+    fn formats_a_protected_key_on_a_posting() {
+        let f = Finding::blocking(FindingCode::ProtectedMetadataOnPosting)
+            .at("imports/giro/2026/x.beancount", Some(3))
+            .arg("key", "lentil_id")
+            .arg("account", "Assets:Bank:Giro");
+        assert_eq!(
+            finding(Lang::En, &f),
+            "imports/giro/2026/x.beancount:3: error: lentil_id stands below the posting to Assets:Bank:Giro, so it does not belong to the transaction; move it above the first posting."
+        );
+        assert_eq!(
+            finding(Lang::De, &f),
+            "imports/giro/2026/x.beancount:3: Fehler: lentil_id steht unter der Buchungszeile für Assets:Bank:Giro und gehört damit nicht zur Buchung; die Zeile muss vor der ersten Buchungszeile stehen."
         );
     }
 }

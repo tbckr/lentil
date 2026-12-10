@@ -68,6 +68,8 @@ Lentil addresses transactions by their metadata, so never change or remove these
 
 Rename payees and narrations freely instead; these keys keep the bank's wording, and suggestions learn from counterparty and purpose.
 
+Keep these keys in the transaction's own metadata, before its first posting: a line after a posting belongs to that posting, and `lentil check` reports it.
+
 ## Adding a source
 
 A source is one bank account or card whose CSV exports you import.
