@@ -2,7 +2,7 @@
 # The Android toolchain. The Nix development shell reads these four values, so
 # the SDK it provides always matches the build.
 android-compileSdk = "37"
-android-compileSdkMinor = "0"
+android-compileSdkMinor = "2"
 android-buildTools = "37.0.0"
 android-ndk = "30.0.16248370"
 
