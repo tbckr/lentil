@@ -15,7 +15,7 @@ use jiff::civil::Date;
 use regex::Regex;
 use rust_decimal::Decimal;
 use rustledger_core::{Directive, IncompleteAmount, MetaValue, Metadata};
-use rustledger_loader::{ErrorSeverity, FileSystem, LoadError, LoadOptions};
+use rustledger_loader::{ErrorSeverity, FileSystem, LoadError, LoadOptions, SourceText};
 
 use crate::id;
 use crate::snapshot::{Snapshot, glob_match};
@@ -80,7 +80,8 @@ pub struct Txn {
     pub booking_type: Option<String>,
     /// `lentil_ref`, the bank's reference.
     pub reference: Option<String>,
-    /// Tags without `#`.
+    /// Tags without `#`, each once: in file order if [`Txn::tag_spans`] found
+    /// them, otherwise sorted.
     pub tags: Vec<String>,
     /// Where the tags stand, or `None` if the header strings were not found,
     /// a scanned line holds a token other than a tag, a link or a comment, or
@@ -204,7 +205,8 @@ pub struct BalanceFailure {
 /// An error reported by rustledger, other than a failing balance assertion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoreError {
-    /// rustledger's code, such as `E1001`, or `LOAD`/`PARSE`.
+    /// rustledger's code, such as `E1001`, or `LOAD` for a file or include
+    /// that could not be loaded and for a file's parse errors.
     pub code: String,
     /// rustledger's English message, kept as detail only.
     pub message: String,
@@ -363,12 +365,21 @@ pub fn load(snapshot: &Snapshot, main_file: &str) -> Ledger {
         if err.code == "E2001" || err.code == "E2002" {
             continue;
         }
-        let (file, line) = match &err.location {
+        // One code for every file or include the loader could not read
+        // (rustledger's E0001 to E0007) and for a file's parse errors, without
+        // a location, as Python Beancount reports them: `validate` locates
+        // parse errors and includes outside the repository itself.
+        let (code, location) = if err.is_load_error() {
+            ("LOAD".to_owned(), None)
+        } else {
+            (err.code.clone(), err.location.as_ref())
+        };
+        let (file, line) = match location {
             Some(loc) => (relative(&loc.file), u32::try_from(loc.line).ok()),
             None => (None, None),
         };
         ledger.errors.push(CoreError {
-            code: err.code.clone(),
+            code,
             message: err.message.clone(),
             file,
             line,
@@ -477,7 +488,7 @@ fn index_file(ledger: &mut Ledger, file: &str, text: &str) {
     for (name, value, span) in &parsed.options {
         ledger.constructs.push(Construct {
             file: file.to_owned(),
-            line: lines.line_of(span.start),
+            line: lines.line_of(span.start()),
             kind: ConstructKind::Option {
                 name: name.clone(),
                 value: value.clone(),
@@ -487,14 +498,14 @@ fn index_file(ledger: &mut Ledger, file: &str, text: &str) {
     for (pattern, span) in &parsed.includes {
         ledger.constructs.push(Construct {
             file: file.to_owned(),
-            line: lines.line_of(span.start),
+            line: lines.line_of(span.start()),
             kind: ConstructKind::Include(pattern.clone()),
         });
     }
     for (name, _, span) in &parsed.plugins {
         ledger.constructs.push(Construct {
             file: file.to_owned(),
-            line: lines.line_of(span.start),
+            line: lines.line_of(span.start()),
             kind: ConstructKind::Plugin(name.clone()),
         });
     }
@@ -517,19 +528,20 @@ fn index_file(ledger: &mut Ledger, file: &str, text: &str) {
     }
 
     for spanned in &parsed.directives {
-        let start = spanned.span.start;
+        let start = spanned.span.start();
         match &spanned.value {
             Directive::Transaction(t) => {
-                let span = start..transaction_end(text, start, spanned.span.end);
+                let span = start..transaction_end(text, start, spanned.span.end());
                 let (payee_span, narration_span) =
                     match header_strings(text, start, t.payee.is_some()) {
                         Some((payee, narration)) => (payee, Some(narration)),
                         None => (None, None),
                     };
-                let tags: Vec<String> = t.tags.iter().map(ToString::to_string).collect();
+                let parsed: Vec<String> = t.tags().iter().map(ToString::to_string).collect();
                 let tag_spans = narration_span
                     .as_ref()
-                    .and_then(|narration| tag_spans(text, &span, narration, &tags));
+                    .and_then(|narration| tag_spans(text, &span, narration, &parsed));
+                let tags = tag_spans.as_ref().map_or(parsed, written_order);
                 ledger.transactions.push(Txn {
                     id: meta_string(&t.meta, META_ID),
                     file: file.to_owned(),
@@ -548,11 +560,11 @@ fn index_file(ledger: &mut Ledger, file: &str, text: &str) {
                     reference: meta_string(&t.meta, META_REF),
                     tags,
                     tag_spans,
-                    links: t.links.iter().map(ToString::to_string).collect(),
+                    links: t.links().iter().map(ToString::to_string).collect(),
                     postings: t
                         .postings
                         .iter()
-                        .map(|p| posting(text, &p.value, p.span.start..p.span.end))
+                        .map(|p| posting(text, &p.value, p.span.into_range()))
                         .collect(),
                 });
             }
@@ -563,7 +575,7 @@ fn index_file(ledger: &mut Ledger, file: &str, text: &str) {
                 account: b.account.to_string(),
                 amount: b.amount.number,
                 currency: b.amount.currency.to_string(),
-                tolerance: b.tolerance,
+                tolerance: b.tolerance(),
             }),
             Directive::Pad(p) => ledger.pads.push(PadEntry {
                 file: file.to_owned(),
@@ -725,6 +737,18 @@ fn tag_spans(
     (written == parsed).then_some(TagSpans { insert_at, tags })
 }
 
+/// The names of the tags at `spans` in file order, each once. rustledger
+/// reads a transaction's tags as a sorted set.
+fn written_order(spans: &TagSpans) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (name, _) in &spans.tags {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
 /// The token at the start of `text`: up to a blank or a comment.
 fn first_token(text: &str) -> &str {
     &text[..text.find([' ', '\t', ';']).unwrap_or(text.len())]
@@ -859,14 +883,20 @@ impl LineIndex {
 /// Hands snapshot files to rustledger's loader under the virtual root [`ROOT`].
 #[derive(Debug)]
 struct SnapshotFs {
-    files: Arc<BTreeMap<String, Arc<str>>>,
+    files: Arc<BTreeMap<String, SourceText>>,
 }
 
 impl SnapshotFs {
     fn new(snapshot: &Snapshot) -> Self {
+        // Decoded lossily without recording where the invalid bytes were, so
+        // the loader adds no errors of its own for them: `load` reports such
+        // a file once, as not valid UTF-8.
         let files = snapshot
             .files()
-            .map(|(p, c)| (p.to_owned(), Arc::from(String::from_utf8_lossy(c).as_ref())))
+            .map(|(p, c)| {
+                let text = String::from_utf8_lossy(c).into_owned();
+                (p.to_owned(), SourceText::from(text))
+            })
             .collect();
         Self {
             files: Arc::new(files),
@@ -879,12 +909,14 @@ impl SnapshotFs {
 }
 
 impl FileSystem for SnapshotFs {
-    fn read(&self, path: &Path) -> Result<Arc<str>, LoadError> {
+    fn read(&self, path: &Path) -> Result<SourceText, LoadError> {
         Self::key(path)
             .and_then(|k| self.files.get(&k).cloned())
             .ok_or_else(|| LoadError::Io {
                 path: path.to_path_buf(),
-                source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                error: std::io::Error::from(std::io::ErrorKind::NotFound),
+                // The loader sets the include that named the file.
+                include_site: None,
             })
     }
 
@@ -924,7 +956,7 @@ impl FileSystem for SnapshotFs {
             .collect())
     }
 
-    fn decrypt(&self, path: &Path) -> Result<Arc<str>, LoadError> {
+    fn decrypt(&self, path: &Path) -> Result<SourceText, LoadError> {
         Err(LoadError::Decryption {
             path: path.to_path_buf(),
             message: "encrypted files are outside the profile".to_owned(),
@@ -987,7 +1019,7 @@ include "imports/*/*/*.beancount"
   ; trailing comment in txn
 
 2026-10-20 balance Assets:Bank:Giro  -45.27 ~ 0.00 EUR
-2026-10-20 balance Assets:Bank:Giro  -45.28 ~ 0.00 EUR
+2026-10-21 balance Assets:Bank:Giro  -45.28 ~ 0.00 EUR
 "#;
 
     fn snapshot() -> Snapshot {
@@ -1182,6 +1214,46 @@ include "imports/*/*/*.beancount"
         assert_eq!(txn.tag_spans, None);
     }
 
+    #[test]
+    fn metadata_after_a_posting_belongs_to_the_posting() {
+        // As in Beancount, whatever its indent: the transaction has no ID.
+        for meta in ["  ", "\t"].map(|indent| format!("{indent}lentil_id: \"giro-aaaaaaaaaaaa\"")) {
+            let text = format!(
+                "2026-10-18 ! \"Shop\" \"x\"\n    Assets:Bank:Giro  -1.00 EUR\n{meta}\n    Expenses:Uncategorized\n"
+            );
+            let txn = tagged_txn(&text);
+            assert_eq!(txn.id, None, "{text:?}");
+            assert_eq!(&text[txn.span.clone()], text.trim_end());
+            assert_eq!(
+                &text[txn.postings[0].span.clone()],
+                "    Assets:Bank:Giro  -1.00 EUR"
+            );
+        }
+    }
+
+    #[test]
+    fn tags_come_in_file_order_each_once() {
+        let text = "2026-01-02 ! \"N\" #b #a #b\n  #c #a\n  Assets:Bank:Giro  -1.00 EUR\n  Expenses:Uncategorized\n";
+        let txn = tagged_txn(text);
+        assert_eq!(txn.tags, ["b", "a", "c"]);
+        let names: Vec<_> = txn
+            .tag_spans
+            .unwrap()
+            .tags
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(names, ["b", "a", "b", "c", "a"]);
+    }
+
+    #[test]
+    fn tags_without_spans_come_sorted() {
+        let text = "pushtag #trip\n\n2026-01-02 ! \"N\" #b #a\n  Assets:Bank:Giro  -1.00 EUR\n  Expenses:Uncategorized\n\npoptag #trip\n";
+        let txn = tagged_txn(text);
+        assert_eq!(txn.tags, ["a", "b", "trip"]);
+        assert_eq!(txn.tag_spans, None);
+    }
+
     /// The names and the text at each tag span of the one transaction in a
     /// run file with `text`, which loads without errors.
     fn written_tags(text: &str) -> Vec<(String, String)> {
@@ -1212,7 +1284,7 @@ include "imports/*/*/*.beancount"
 
     #[test]
     fn a_posting_with_the_flag_hash_is_no_tag_line() {
-        let text = "2026-01-02 ! \"N\" #one\n  Assets:Bank:Giro  -1.00 EUR\n  # Expenses:Uncategorized\n  #two\n";
+        let text = "2026-01-02 ! \"N\" #one\n  #two\n  Assets:Bank:Giro  -1.00 EUR\n  # Expenses:Uncategorized\n";
         assert_eq!(
             written_tags(text),
             named(&[("one", "#one"), ("two", "#two")])
@@ -1330,6 +1402,30 @@ include "imports/*/*/*.beancount"
     }
 
     #[test]
+    fn locates_a_failure_among_assertions_of_one_day_by_its_amount() {
+        // Two assertions of one account and day with different amounts: the
+        // amount tells which one failed. rustledger adds E2006 for the pair,
+        // as Python Beancount does.
+        let mut s = snapshot();
+        s.insert(
+            RUN_FILE,
+            RUN.replace("2026-10-21 balance", "2026-10-20 balance"),
+        );
+        let ledger = load(&s, "main.beancount");
+        assert_eq!(ledger.balance_failures.len(), 1);
+        let failure = &ledger.balance_failures[0];
+        assert_eq!(failure.asserted, Decimal::new(-4528, 2));
+        assert_eq!(failure.file.as_deref(), Some(RUN_FILE));
+        assert_eq!(failure.line, Some(25));
+        let codes: Vec<_> = ledger.errors.iter().map(|e| e.code.as_str()).collect();
+        assert_eq!(
+            codes.iter().filter(|c| **c == "E2006").count(),
+            1,
+            "{codes:?}"
+        );
+    }
+
+    #[test]
     fn open_queue_is_newest_first() {
         let mut s = snapshot();
         let extra = "2026-10-21 ! \"Later\" \"x\"\n  lentil_id: \"giro-bbbbbbbbbbbb\"\n  lentil_counterparty: \"LATER\"\n  Assets:Bank:Giro  -1.00 EUR\n  Expenses:Uncategorized\n";
@@ -1355,6 +1451,9 @@ include "imports/*/*/*.beancount"
         let codes: Vec<_> = ledger.errors.iter().map(|e| e.code.as_str()).collect();
         assert!(codes.contains(&"LOAD"), "{codes:?}");
         assert!(codes.contains(&"E1001"), "{codes:?}");
+        // Without a location, as Python Beancount reports it.
+        let glob = ledger.errors.iter().find(|e| e.code == "LOAD").unwrap();
+        assert_eq!((glob.file.as_deref(), glob.line), (None, None));
         let e1001 = ledger.errors.iter().find(|e| e.code == "E1001").unwrap();
         assert_eq!(e1001.file.as_deref(), Some("accounts.beancount"));
     }
@@ -1369,6 +1468,25 @@ include "imports/*/*/*.beancount"
         let error = ledger.errors.iter().find(|e| e.code == "LOAD").unwrap();
         assert_eq!(error.file.as_deref(), Some(RUN_FILE));
         assert!(error.is_error);
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_one_error() {
+        let mut s = snapshot();
+        let mut bytes = RUN.as_bytes().to_vec();
+        bytes.extend_from_slice(b"2026-10-21 note Assets:Bank:Giro \"caf\xe9\"\n");
+        s.insert(RUN_FILE, bytes);
+        let ledger = load(&s, "main.beancount");
+        assert_eq!(
+            ledger.errors,
+            [CoreError {
+                code: "LOAD".to_owned(),
+                message: "file is not valid UTF-8".to_owned(),
+                file: Some(RUN_FILE.to_owned()),
+                line: None,
+                is_error: true,
+            }]
+        );
     }
 
     #[test]

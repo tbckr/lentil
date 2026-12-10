@@ -430,10 +430,10 @@ fn load_error(
             // Only the first error per file: what follows it depends on how
             // the parser recovers, and Python Beancount recovers differently.
             let parsed = rustledger_parser::parse_without_occurrences(text);
-            if let Some(first) = parsed.errors.iter().min_by_key(|e| e.span.start) {
+            if let Some(first) = parsed.errors.iter().min_by_key(|e| e.span.start()) {
                 findings.push(
                     Finding::blocking(FindingCode::ParseError)
-                        .at(file, Some(line_of(text, first.span.start)))
+                        .at(file, Some(line_of(text, first.span.start())))
                         .arg("detail", first.to_string()),
                 );
                 return;
@@ -578,11 +578,14 @@ fn check_main_file(snapshot: &Snapshot, main_file: &str, findings: &mut Vec<Find
             .zip(MAIN_INCLUDES)
             .find(|((p, _), expected)| p != expected)
             .or_else(|| parsed.includes.get(MAIN_INCLUDES.len()).map(|i| (i, "")))
-            .map(|((_, span), _)| line_of(text, span.start));
+            .map(|((_, span), _)| line_of(text, span.start()));
         findings.push(mismatch("includes", line));
     }
     if let Some(first) = parsed.directives.first() {
-        findings.push(mismatch("directive", Some(line_of(text, first.span.start))));
+        findings.push(mismatch(
+            "directive",
+            Some(line_of(text, first.span.start())),
+        ));
     }
 }
 
@@ -601,7 +604,7 @@ fn check_fava_file(snapshot: &Snapshot, findings: &mut Vec<Finding>) {
         if !is_fava {
             findings.push(
                 Finding::blocking(FindingCode::FavaFileMismatch)
-                    .at(FAVA_FILE, Some(line_of(text, d.span.start))),
+                    .at(FAVA_FILE, Some(line_of(text, d.span.start()))),
             );
         }
     }
@@ -801,9 +804,9 @@ impl Areas<'_, '_> {
         let first = parsed
             .options
             .iter()
-            .map(|(_, _, s)| s.start)
-            .chain(parsed.includes.iter().map(|(_, s)| s.start))
-            .chain(parsed.plugins.iter().map(|(_, _, s)| s.start))
+            .map(|(_, _, s)| s.start())
+            .chain(parsed.includes.iter().map(|(_, s)| s.start()))
+            .chain(parsed.plugins.iter().map(|(_, _, s)| s.start()))
             .min();
         if let Some(start) = first {
             self.outside(path, Some(line_of(text, offset + start)), reason::DIRECTIVE);
@@ -816,7 +819,7 @@ impl Areas<'_, '_> {
         self.check_header_constructs(path, text, 0, &parsed, None);
         let mut balances = 0;
         for d in &parsed.directives {
-            let line = line_of(text, d.span.start);
+            let line = line_of(text, d.span.start());
             match &d.value {
                 Directive::Transaction(t) => {
                     if t.flag != '!' {
@@ -842,7 +845,7 @@ impl Areas<'_, '_> {
                     if balances > 1 || b.account.as_str() != source.account {
                         self.outside(path, Some(line), reason::BALANCE);
                     }
-                    if b.tolerance != Some(Decimal::ZERO) {
+                    if b.tolerance() != Some(Decimal::ZERO) {
                         self.missing_zero_tolerance(path, line, b.account.as_str());
                     }
                 }
@@ -856,7 +859,7 @@ impl Areas<'_, '_> {
     /// pads, and trip events with `lentil_id` whose value is empty or a trip
     /// name.
     fn check_new_entry(&mut self, path: &str, text: &str, d: &rustledger_core::Spanned<Directive>) {
-        let line = line_of(text, d.span.start);
+        let line = line_of(text, d.span.start());
         match &d.value {
             Directive::Transaction(t) => {
                 if meta_str(&t.meta, META_ID).is_none() {
@@ -864,7 +867,7 @@ impl Areas<'_, '_> {
                 }
             }
             Directive::Balance(b) => {
-                if b.tolerance != Some(Decimal::ZERO) {
+                if b.tolerance() != Some(Decimal::ZERO) {
                     self.missing_zero_tolerance(path, line, b.account.as_str());
                 }
             }
@@ -897,7 +900,7 @@ impl Areas<'_, '_> {
             if !matches!(d.value, Directive::Open(_)) {
                 self.outside(
                     path,
-                    Some(line_of(new, offset + d.span.start)),
+                    Some(line_of(new, offset + d.span.start())),
                     reason::DIRECTIVE,
                 );
             }
@@ -998,7 +1001,7 @@ impl Areas<'_, '_> {
             } else {
                 self.outside(
                     path,
-                    Some(line_of(new_text, d.span.start)),
+                    Some(line_of(new_text, d.span.start())),
                     reason::DIRECTIVE,
                 );
             }
@@ -1184,7 +1187,7 @@ fn same_entry(old: &Transaction, new: &Transaction) -> bool {
 
 fn transactions(parsed: &ParseResult) -> impl Iterator<Item = (&Transaction, usize)> {
     parsed.directives.iter().filter_map(|d| match &d.value {
-        Directive::Transaction(t) => Some((t, d.span.start)),
+        Directive::Transaction(t) => Some((t, d.span.start())),
         _ => None,
     })
 }
@@ -1740,6 +1743,24 @@ currency = "EUR"
         assert_eq!(finding.file.as_deref(), Some("main.beancount"));
         assert_eq!(finding.line, Some(9));
         assert!(codes(&v).contains(&FindingCode::MainFileMismatch));
+    }
+
+    #[test]
+    fn includes_that_load_nothing_are_parse_errors() {
+        // Without a location, as Python Beancount reports them.
+        for (path, include) in [
+            ("prices/keep/keep.beancount", "prices/*/*.beancount"),
+            (ACCOUNTS_FILE, ACCOUNTS_FILE),
+        ] {
+            let v = admin(&removed(&base(), path));
+            let finding = find(&v, FindingCode::ParseError);
+            assert_eq!((finding.file.as_deref(), finding.line), (None, None));
+            assert!(finding.args["detail"].contains(include), "{finding:?}");
+            assert!(
+                args(&v, FindingCode::CoreError, "code").is_empty(),
+                "{v:#?}"
+            );
+        }
     }
 
     #[test]
@@ -2662,6 +2683,17 @@ txn-free comment lines are fine too
             "option \"title\" \"x\"\n",
         ));
         assert!(args(&v, FindingCode::OutsideWriteArea, "reason").contains(&"directive".into()));
+        // The finding stands at the directive, after an appended `open`.
+        let old = base().text(ACCOUNTS_FILE).unwrap().lines().count();
+        let v = editor(&appended(
+            &base(),
+            ACCOUNTS_FILE,
+            "2026-10-30 open Expenses:Gifts\n2026-10-30 close Expenses:Books\n",
+        ));
+        assert_eq!(
+            find(&v, FindingCode::OutsideWriteArea).line,
+            Some(u32::try_from(old + 2).unwrap())
+        );
     }
 
     #[test]

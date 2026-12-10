@@ -432,8 +432,8 @@ struct TxnState {
     payee: Option<String>,
     /// Account of each posting, in file order.
     accounts: Vec<String>,
-    /// Tags without duplicates: the parsed ones in file order, then the
-    /// added ones in the order they were added.
+    /// Tags without duplicates: those of [`Txn::tags`], in its order, then
+    /// the added ones in the order they were added.
     tags: Vec<String>,
     dismissed: bool,
     /// Intents whose outcome depends on this state: applied, or found already
@@ -1998,6 +1998,40 @@ include "imports/*/*/*.beancount"
         let ledger = reload(&crlf_after);
         assert!(ledger.dismissed_ids.contains(BAKERY));
         assert!(ledger.is_open_on("Expenses:Fresh", date("2026-01-01")));
+    }
+
+    #[test]
+    fn bom_files_keep_their_bom() {
+        let bom = |s: &Snapshot| {
+            Snapshot::from_files(s.files().map(|(p, c)| {
+                let mut bytes = c.to_vec();
+                if p.ends_with(".beancount") {
+                    bytes.splice(0..0, "\u{feff}".bytes());
+                }
+                (p, bytes)
+            }))
+        };
+        // The card run starts with its transaction, right after the BOM.
+        let mut files = snapshot();
+        files.insert(CARD_FILE, CARD_RUN);
+        let intents = [
+            confirm(CAFE),
+            payee(CAFE, Some("Café"), "Corner Café"),
+            set(CAFE, 1, "Expenses:Uncategorized", "Expenses:Food:Groceries"),
+            dismiss(BAKERY),
+            open("Expenses:Fresh", "2026-01-01"),
+        ];
+        let (lf_after, lf_outcomes) = replay_on(&files, &intents);
+        let (bom_after, bom_outcomes) = replay_on(&bom(&files), &intents);
+        assert_eq!(bom_outcomes, lf_outcomes);
+        assert_eq!(bom_outcomes, vec![Applied; 5]);
+        assert_eq!(bom_after, bom(&lf_after));
+        let ledger = reload(&bom_after);
+        let cafe = ledger.find(CAFE).unwrap();
+        assert_eq!(cafe.flag, '*');
+        assert_eq!(cafe.payee.as_deref(), Some("Corner Café"));
+        assert_eq!(cafe.postings[1].account, "Expenses:Food:Groceries");
+        assert!(ledger.dismissed_ids.contains(BAKERY));
     }
 
     #[test]
@@ -3808,7 +3842,8 @@ mapping = "sources/giro.toml"
         header: GenTagLine,
         /// A tag line right after the header.
         line: Option<GenTagLine>,
-        /// A tag line after the postings.
+        /// A tag line after the metadata, before the postings: Beancount and
+        /// rustledger refuse one after the first posting.
         late: Option<GenTagLine>,
         /// 0: no comment on the header, 1: ` ; note`, 2: `;note` right after
         /// the last token.
@@ -3888,12 +3923,12 @@ mapping = "sources/giro.toml"
         });
         let mut lines = vec!["; head".to_owned(), String::new(), header];
         lines.extend(tag_line(g.line.as_ref(), indent, sep, "l2"));
+        lines.push(format!("  lentil_id: \"{TAG_ID}\""));
+        lines.extend(tag_line(g.late.as_ref(), indent, sep, "l3"));
         lines.extend([
-            format!("  lentil_id: \"{TAG_ID}\""),
             "  Assets:Bank:Giro  -1.00 EUR".to_owned(),
             "  Expenses:Uncategorized".to_owned(),
         ]);
-        lines.extend(tag_line(g.late.as_ref(), indent, sep, "l3"));
         if g.tail {
             lines.extend([String::new(), "; tail".to_owned(), String::new()]);
         }

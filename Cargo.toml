@@ -13,22 +13,23 @@ lentil-core = { path = "crates/lentil-core" }
 
 # The core. Pinned exactly and upgraded deliberately, guarded by the
 # differential tests against Python Beancount.
-rustledger-core = { version = "=0.24.0", default-features = false }
-rustledger-parser = { version = "=0.24.0", default-features = false }
-rustledger-loader = { version = "=0.24.0", default-features = false, features = ["validation"] }
+rustledger-core = { version = "=0.25.0", default-features = false }
+rustledger-parser = { version = "=0.25.0", default-features = false }
+rustledger-loader = { version = "=0.25.0", default-features = false, features = ["validation"] }
 # Learned suggestions: TF-IDF and Naive Bayes from the same release. It pulls in
 # blake3, which builds C or assembly through cc on x86_64 and aarch64, the NDK
-# targets included, plus rustledger-plugin-types and constant_time_eq.
-rustledger-ops = { version = "=0.24.0" }
+# targets included, plus rustledger-plugin-types, constant_time_eq and
+# unicode-normalization.
+rustledger-ops = { version = "=0.25.0" }
 
 # Pinned exactly, because the runtime crate and the generated bindings must match.
-uniffi = { version = "=0.32.2" }
+uniffi = { version = "=0.33.0" }
 
 clap = { version = "4.6", features = ["derive"] }
 csv = "1.3"
 encoding_rs = "0.8.44"
 git2 = { version = "0.21", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
-jiff = { version = "0.2", features = ["serde"] }
+jiff = { version = "1", features = ["serde"] }
 regex = "1.11"
 rust_decimal = "1.42"
 serde = { version = "1", features = ["derive"] }

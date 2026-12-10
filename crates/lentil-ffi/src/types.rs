@@ -580,7 +580,8 @@ pub struct QueueItem {
     pub file: String,
     /// 1-based line of the header.
     pub line: u32,
-    /// Its tags without `#`, in file order.
+    /// Its tags without `#`, each once, in file order, or sorted where the
+    /// core cannot tell where they stand.
     pub tags: Vec<String>,
     /// The tag of the trip its date lies in, suggested until the user
     /// accepts it through `pick_tag` (spec section 9); never written by

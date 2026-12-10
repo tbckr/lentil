@@ -476,6 +476,72 @@ fn unused_pad() {
 }
 
 #[test]
+fn superseded_pad() {
+    // A later pad before the same balance leaves the earlier one unused.
+    let files = with(
+        valid_repository(),
+        MANUAL,
+        "2026-10-30 pad",
+        "2026-10-29 pad Assets:PaymentService Equity:OpeningBalances\n2026-10-30 pad",
+    );
+    compare("superseded pad", &files, false);
+}
+
+#[test]
+fn pad_before_a_matching_balance() {
+    // The first balance after a pad uses it up even without a difference, so
+    // the pad stays unused and the later balance fails.
+    let files = with(
+        valid_repository(),
+        MANUAL,
+        "2026-10-30 pad Assets:PaymentService Equity:OpeningBalances\n",
+        "2026-10-29 pad Assets:PaymentService Equity:OpeningBalances\n\
+         2026-10-30 balance Assets:PaymentService  0.00 ~ 0.00 EUR\n",
+    );
+    compare("pad before a matching balance", &files, false);
+}
+
+#[test]
+fn duplicate_balance_with_another_amount() {
+    let files = with(
+        valid_repository(),
+        GIRO_RUN,
+        "2026-10-20 balance Assets:Bank:Giro  2393.83 ~ 0.00 EUR\n",
+        "2026-10-20 balance Assets:Bank:Giro  2393.83 ~ 0.00 EUR\n\
+         2026-10-20 balance Assets:Bank:Giro  2393.84 ~ 0.00 EUR\n",
+    );
+    compare("duplicate balance with another amount", &files, false);
+}
+
+#[test]
+fn duplicate_balance_failing_before_another_amount() {
+    // The failing assertion comes first, so the duplicate's error and the
+    // failure stand on different lines.
+    let files = with(
+        valid_repository(),
+        GIRO_RUN,
+        "2026-10-20 balance Assets:Bank:Giro  2393.83 ~ 0.00 EUR\n",
+        "2026-10-20 balance Assets:Bank:Giro  2393.84 ~ 0.00 EUR\n\
+         2026-10-20 balance Assets:Bank:Giro  2393.83 ~ 0.00 EUR\n",
+    );
+    compare(
+        "duplicate balance failing before another amount",
+        &files,
+        false,
+    );
+}
+
+#[test]
+fn duplicate_commodity() {
+    let text = format!(
+        "{}2026-02-01 commodity USD\n",
+        valid_repository().text("accounts.beancount").unwrap()
+    );
+    let files = with_file(valid_repository(), "accounts.beancount", &text);
+    compare("duplicate commodity", &files, false);
+}
+
+#[test]
 fn empty_include_glob() {
     let mut files = valid_repository();
     files.remove("prices/keep/keep.beancount");

@@ -60,8 +60,6 @@ allow-dependencies-licenses:
   - pkg:pypi/itsdangerous
   # BSD-2-Clause AND BSD-3-Clause; it ships BSD-3-Clause.
   - pkg:pypi/jinja2
-  # AFL-2.1 AND MIT, in part with Python-2.0; it ships MIT OR AFL-2.1.
-  - pkg:pypi/simplejson
   # BSD with an acknowledgment clause.
   - pkg:pypi/tatsu-lts
   # PSF-2.0.

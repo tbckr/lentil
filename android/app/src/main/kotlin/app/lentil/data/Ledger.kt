@@ -17,7 +17,10 @@ data class QueueEntry(
     val counterPosting: Int?,
     val file: String,
     val line: Int,
-    /** Its tags without `#`, in file order. */
+    /**
+     * Its tags without `#`, each once, in file order, or sorted where the core cannot tell where
+     * they stand.
+     */
     val tags: List<String> = emptyList(),
     /** The tag of the trip its date lies in, until the user accepts it (spec section 9). */
     val suggestedTag: String? = null,

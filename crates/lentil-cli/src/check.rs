@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use lentil_core::config::{CONFIG_FILE, Config};
 use lentil_core::finding::{Finding, FindingCode, Severity};
 use lentil_core::import::check_inputs;
@@ -35,7 +35,7 @@ pub fn run(lang: Lang, repo: Option<&Path>, reference: Option<&str>) -> CliResul
     // Tags outside `tags.toml` are warnings only (spec section 16).
     let (problems, tags) = match (&validation.config, &validation.ledger) {
         (Some(config), Some(ledger)) => (
-            check_inputs(&snapshot, config, ledger, Zoned::now().date()),
+            check_inputs(&snapshot, config, ledger, ZonedDateTime::now().date()),
             tag_warnings(&snapshot, config, ledger),
         ),
         _ => (Vec::new(), Vec::new()),

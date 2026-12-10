@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use jiff::civil::Date;
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use lentil_core::config::{Config, SourceConfig};
 use lentil_core::finding::FindingCode;
 use lentil_core::import::csv::read_statement;
@@ -70,7 +70,7 @@ pub fn run(lang: Lang, repo: Option<&Path>, args: &Args) -> CliResult {
         ))
     })?;
     let started = Timestamp::now();
-    let run_date = args.run_date.unwrap_or_else(|| Zoned::now().date());
+    let run_date = args.run_date.unwrap_or_else(|| ZonedDateTime::now().date());
 
     let head = git.fetch().map_err(git_err)?;
     let current = git.snapshot(head.as_ref()).map_err(git_err)?;
