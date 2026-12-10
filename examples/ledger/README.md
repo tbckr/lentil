@@ -22,7 +22,7 @@ Every file has exactly one kind of writer, and fixed include patterns in `main.b
 - Directory and file names use lowercase letters, digits and hyphens, apart from the run timestamps and the fixed names above.
 - `.beancount` files anywhere else are not part of the ledger and are rejected.
 - The `keep` files keep the include patterns matching while a directory has no other file. Leave them in place and empty.
-- Never commit the load caches `.*.cache` and `.*.picklecache`; `.gitignore` keeps them out.
+- Never commit the load caches `.*.cache` and `.*.picklecache` or rustledger's temporary `.*.cache.*.tmp` files; `.gitignore` keeps them out.
 
 ## Review state
 

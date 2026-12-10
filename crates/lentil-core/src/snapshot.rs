@@ -61,7 +61,8 @@ impl Snapshot {
     ///
     /// Hidden directories such as `.git` are skipped, hidden files such as
     /// `.gitignore` are kept, and load caches (`.*.cache`, `.*.picklecache`)
-    /// are skipped because they never belong in the repository.
+    /// and rustledger's temporary cache files (`.*.cache.*.tmp`) are skipped
+    /// because they never belong in the repository.
     ///
     /// # Errors
     ///
@@ -179,10 +180,15 @@ fn segment_match(pattern: &str, segment: &str) -> bool {
     }
 }
 
-/// Whether a file name is a load cache of rustledger or Python Beancount.
+/// Whether a file name is a load cache of rustledger or Python Beancount, or
+/// the temporary file `<cache>.<pid>.<n>.tmp` through which rustledger writes
+/// its cache and which an interrupted run leaves behind.
 #[must_use]
 pub fn is_load_cache(name: &str) -> bool {
-    name.starts_with('.') && (name.ends_with(".cache") || name.ends_with(".picklecache"))
+    name.starts_with('.')
+        && (name.ends_with(".cache")
+            || name.ends_with(".picklecache")
+            || (name.contains(".cache.") && name.ends_with(".tmp")))
 }
 
 fn read_dir_into(dir: &Path, prefix: &str, snapshot: &mut Snapshot) -> io::Result<()> {
@@ -263,11 +269,28 @@ mod tests {
         std::fs::write(dir.path().join(".git/HEAD"), "x").unwrap();
         std::fs::write(dir.path().join(".gitignore"), "x").unwrap();
         std::fs::write(dir.path().join(".main.beancount.cache"), "x").unwrap();
+        std::fs::write(dir.path().join(".main.beancount.cache.4242.0.tmp"), "x").unwrap();
+        std::fs::write(
+            dir.path().join("imports/giro/.a.beancount.cache.7.1.tmp"),
+            "x",
+        )
+        .unwrap();
         std::fs::write(dir.path().join("imports/giro/a.beancount"), "y").unwrap();
         let snapshot = Snapshot::from_dir(dir.path()).unwrap();
         assert_eq!(
             snapshot.paths().collect::<Vec<_>>(),
             vec![".gitignore", "imports/giro/a.beancount"]
         );
+    }
+
+    #[test]
+    fn load_cache_temp_files_are_load_caches() {
+        assert!(is_load_cache(".main.beancount.cache.4242.0.tmp"));
+        assert!(is_load_cache(".main.beancount.cache"));
+        assert!(is_load_cache(".main.beancount.picklecache"));
+        assert!(!is_load_cache(".notes.tmp"));
+        assert!(!is_load_cache(".main.beancount.cache.4242.0.bak"));
+        assert!(!is_load_cache("main.beancount.cache.1.0.tmp"));
+        assert!(!is_load_cache("main.beancount"));
     }
 }

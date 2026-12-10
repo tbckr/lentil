@@ -1,3 +1,4 @@
-# Load caches of rustledger and Python Beancount never belong in Git.
+# Load caches of rustledger and Python Beancount, and the temporary files rustledger writes them through, never belong in Git.
 .*.cache
+.*.cache.*.tmp
 .*.picklecache

@@ -1674,7 +1674,11 @@ currency = "EUR"
 
     #[test]
     fn load_caches_must_not_be_committed() {
-        for path in [".main.beancount.cache", ".main.beancount.picklecache"] {
+        for path in [
+            ".main.beancount.cache",
+            ".main.beancount.cache.4242.0.tmp",
+            ".main.beancount.picklecache",
+        ] {
             let v = admin(&inserted(&base(), path, "x"));
             assert_codes(&v, &[FindingCode::LoadCacheCommitted]);
         }

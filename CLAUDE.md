@@ -92,7 +92,7 @@ Each one is spelled out in the spec section given in brackets.
 - Dismissed (commented-out) transactions still count for deduplication, so scan comment lines for `lentil_id` too (§8, §10).
 - Read the review flag from the parsed transaction directive, not from query results, because query output can return posting flags instead (§6).
 - Include globs use at most one `*` per path segment, with no `**` and no character classes (§3).
-- Never commit load caches (`.*.cache`, `.*.picklecache`) (§3).
+- Never commit load caches (`.*.cache`, `.*.picklecache`) or rustledger's temporary cache files (`.*.cache.*.tmp`) (§3).
 - Report a failing balance assertion. Never hide it or correct it automatically.
 - Every posting on a source account is a source posting, and nothing moves a counter posting onto a source account. Transfers between source accounts stay two transactions against `Assets:Transfer`, because a merged transaction has one date and breaks balance assertions between the two booking dates (§7, §8).
 

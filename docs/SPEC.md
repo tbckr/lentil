@@ -65,7 +65,7 @@ include "prices/*/*.beancount"
 - Every `.beancount` file matched by these patterns is part of the ledger. Clients MUST NOT create `.beancount` files elsewhere.
 - Python Beancount 3.2.3 and rustledger reject an include pattern that matches no file. `init` therefore writes three placeholders that hold only comments: `imports/keep/keep/keep.beancount`, `manual/keep/keep.beancount` and `prices/keep/keep.beancount`. They stay in place, and `keep` is reserved (section 4).
 - `fava.beancount` contains only `custom "fava-option"` and `custom "fava-sidebar-link"` directives, for example links to the open transactions and to `Expenses:Uncategorized`. Other tools ignore them.
-- `init` creates a `.gitignore` containing `.*.cache` and `.*.picklecache`. rustledger and Python Beancount write load caches next to `main.beancount` by default; caches MUST NOT be committed.
+- `init` creates a `.gitignore` containing `.*.cache`, `.*.cache.*.tmp` and `.*.picklecache`. rustledger and Python Beancount write load caches next to `main.beancount` by default, and rustledger writes each through a temporary file `<cache>.<pid>.<n>.tmp` that an interrupted run leaves behind; caches and these temporary files MUST NOT be committed.
 
 ## 4. Configuration (`lentil.toml`)
 
