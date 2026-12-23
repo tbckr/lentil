@@ -159,7 +159,7 @@ impl Remote {
     fn seeded(files: &Snapshot) -> Self {
         let dir = TempDir::new().unwrap();
         let mut options = git2::RepositoryInitOptions::new();
-        options.bare(true).initial_head("main");
+        options.bare(true).initial_head("main").unwrap();
         git2::Repository::init_opts(dir.path().join("remote.git"), &options).unwrap();
         let remote = Self { dir };
         let seed = TempDir::new().unwrap();

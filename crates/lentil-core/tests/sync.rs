@@ -191,7 +191,7 @@ impl Remote {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("remote.git");
         let mut options = git2::RepositoryInitOptions::new();
-        options.bare(true).initial_head("main");
+        options.bare(true).initial_head("main").unwrap();
         Repository::init_opts(&path, &options).unwrap();
         Self { _dir: dir, path }
     }
@@ -989,6 +989,45 @@ fn open_init_and_author() {
     let remote = repo.find_remote("origin").unwrap();
     assert_eq!(remote.url().unwrap(), "/nowhere/b.git");
     assert!(git.fetch().is_err());
+}
+
+#[test]
+fn open_refuses_formats_the_sync_cannot_handle() {
+    let dir = TempDir::new().unwrap();
+    let init = |name: &str, object: git2::ObjectFormat, refs: git2::RefFormat| {
+        let path = dir.path().join(name);
+        let mut options = git2::RepositoryInitOptions::new();
+        options.object_format(object).ref_format(refs);
+        Repository::init_opts(&path, &options).unwrap();
+        path
+    };
+
+    // Reftable cannot lock refs, so a sync would fail after its push.
+    let reftable = init(
+        "reftable",
+        git2::ObjectFormat::Sha1,
+        git2::RefFormat::Reftable,
+    );
+    let Err(GitError::Other(message)) = Git2Backend::open(&reftable, Credentials::Default) else {
+        panic!("a reftable repository opens");
+    };
+    assert!(message.contains("reftable"), "{message}");
+
+    let sha256 = init("sha256", git2::ObjectFormat::Sha256, git2::RefFormat::Files);
+    let Err(GitError::Other(message)) = Git2Backend::open(&sha256, Credentials::Default) else {
+        panic!("a SHA-256 repository opens");
+    };
+    assert!(message.contains("sha256"), "{message}");
+
+    // Git writes the default ref storage explicitly for --ref-format=files.
+    let files = init("files", git2::ObjectFormat::Sha1, git2::RefFormat::Files);
+    Repository::open(&files)
+        .unwrap()
+        .config()
+        .unwrap()
+        .set_str("extensions.refstorage", "files")
+        .unwrap();
+    assert!(Git2Backend::open(&files, Credentials::Default).is_ok());
 }
 
 // ---------------------------------------------------------------------------

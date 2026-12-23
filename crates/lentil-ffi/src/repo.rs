@@ -746,7 +746,7 @@ include "manual/*/*.beancount"
         let dir = tempfile::TempDir::new().unwrap();
         let remote = dir.path().join("remote.git");
         let mut options = git2::RepositoryInitOptions::new();
-        options.bare(true).initial_head("main");
+        options.bare(true).initial_head("main").unwrap();
         git2::Repository::init_opts(&remote, &options).unwrap();
         let url = remote.to_string_lossy().into_owned();
         let mut seed =

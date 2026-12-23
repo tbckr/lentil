@@ -28,7 +28,7 @@ uniffi = { version = "=0.33.0" }
 clap = { version = "4.6", features = ["derive"] }
 csv = "1.3"
 encoding_rs = "0.8.44"
-git2 = { version = "0.21", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
+git2 = { version = "0.22", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
 jiff = { version = "1", features = ["serde"] }
 regex = "1.11"
 rust_decimal = "1.42"

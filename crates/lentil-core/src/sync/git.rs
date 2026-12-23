@@ -12,9 +12,9 @@ use std::sync::LazyLock;
 
 use git2::build::{CheckoutBuilder, TreeUpdateBuilder};
 use git2::{
-    AutotagOption, Cred, CredentialType, ErrorClass, ErrorCode, FetchOptions, FileMode, ObjectType,
-    Oid, PushOptions, Remote, RemoteCallbacks, Repository, RepositoryInitOptions, Signature,
-    StatusOptions, Tree,
+    AutotagOption, ConfigLevel, Cred, CredentialType, ErrorClass, ErrorCode, FetchOptions,
+    FileMode, ObjectFormat, ObjectType, Oid, PushOptions, Remote, RemoteCallbacks, Repository,
+    RepositoryInitOptions, Signature, StatusOptions, Tree,
 };
 use regex::Regex;
 
@@ -60,9 +60,11 @@ impl Git2Backend {
     ///
     /// # Errors
     ///
-    /// Returns a [`GitError`] if `path` is not a Git repository.
+    /// Returns a [`GitError`] if `path` is not a Git repository, or if it
+    /// uses SHA-256 object IDs or reftable refs.
     pub fn open(path: &Path, credentials: Credentials) -> Result<Self, GitError> {
         let repo = Repository::open(path).map_err(|e| map_error(&e))?;
+        check_format(&repo)?;
         Ok(Self { repo, credentials })
     }
 
@@ -204,6 +206,7 @@ impl Git2Backend {
         options
             .bare(bare)
             .initial_head(BRANCH)
+            .map_err(|e| map_error(&e))?
             .no_reinit(true)
             .mkpath(true);
         let repo = Repository::init_opts(path, &options).map_err(|e| map_error(&e))?;
@@ -452,10 +455,12 @@ impl GitBackend for Git2Backend {
                         continue;
                     };
                     let blob = repo.blob(content).map_err(|e| map_error(&e))?;
-                    update.upsert(path.as_str(), blob, file_mode(&baseline, &path));
+                    update
+                        .upsert(path.as_str(), blob, file_mode(&baseline, &path))
+                        .map_err(|e| map_error(&e))?;
                 }
                 Change::Removed(path) => {
-                    update.remove(path.as_str());
+                    update.remove(path.as_str()).map_err(|e| map_error(&e))?;
                 }
             }
         }
@@ -677,6 +682,32 @@ fn file_mode(baseline: &Tree<'_>, path: &str) -> FileMode {
             FileMode::BlobExecutable
         }
         _ => FileMode::Blob,
+    }
+}
+
+/// Refuses repositories that libgit2 opens but the sync cannot handle:
+/// commit IDs are SHA-1, and the reftable backend cannot lock refs, so
+/// `move_main` would fail after the push. Clones that Lentil creates always
+/// use SHA-1 and files.
+fn check_format(repo: &Repository) -> Result<(), GitError> {
+    let objects = repo.object_format();
+    if objects != ObjectFormat::Sha1 {
+        return Err(GitError::Other(format!(
+            "unsupported object format {objects}"
+        )));
+    }
+    // libgit2 has no getter for the ref storage it picked. It follows this
+    // entry of the repository's own config, which `Repository::open` has
+    // already read and validated, so a missing entry means files.
+    let refs = repo
+        .config()
+        .and_then(|c| c.open_level(ConfigLevel::Local))
+        .and_then(|c| c.get_string("extensions.refstorage"));
+    match refs {
+        Ok(refs) if refs != "files" => Err(GitError::Other(format!(
+            "unsupported ref storage format {refs}"
+        ))),
+        _ => Ok(()),
     }
 }
 
